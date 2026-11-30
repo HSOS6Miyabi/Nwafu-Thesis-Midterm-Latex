@@ -1,11 +1,19 @@
 % 根据学位类型设置进展报告页眉。
-% 双面模式在偶数页显示学校与进展报告类型，奇数页保留章节标题。
+% 偶数页显示学校与进展报告类型，奇数页显示当前一级标题。
 \ExplSyntaxOn
 \NewDocumentCommand{\MidtermRunningHeader}{}
   {
     西北农林科技大学
     \int_compare:nNnTF {\g__nwafu_thesis_type_int} = {1}
       {博士进展报告} {硕士进展报告}
+  }
+\NewDocumentCommand{\MidtermPageHeader}{}
+  {
+    \small \nouppercase
+      {
+        \int_if_odd:nTF {\value{page}}
+          {\leftmark} {\MidtermRunningHeader}
+      }
   }
 \cs_if_exist:NT \__nwafu_header_even:
   {
@@ -15,16 +23,30 @@
 \cs_if_exist:NT \__nwafu_header_center:
   {
     \cs_set:Npn \__nwafu_header_center:
-      {\small \nouppercase{\MidtermRunningHeader}}
+      {\MidtermPageHeader}
   }
 \NewDocumentCommand{\MidtermApplyRunningHeader}{}
   {
     \bool_if:NTF \g__nwafu_twoside_bool
-      {\nwafuhead[EC]{\small\nouppercase{\MidtermRunningHeader}}}
-      {\nwafuhead[C]{\small\nouppercase{\MidtermRunningHeader}}}
+      {
+        \nwafuhead[OC]{\small\nouppercase{\leftmark}}
+        \nwafuhead[EC]{\small\nouppercase{\MidtermRunningHeader}}
+      }
+      {\nwafuhead[C]{\MidtermPageHeader}}
+  }
+\cs_new_eq:NN \__midterm_class_chapter_header:n \__nwafu_chapter_header:n
+\cs_set_protected:Npn \__nwafu_chapter_header:n #1
+  {
+    \__midterm_class_chapter_header:n {#1}
+    \chaptermark{#1}
   }
 \ExplSyntaxOff
 
-% frontmatter is called inside nwafuthesis's \makefront.
-% Apply the midterm header immediately after frontmatter configures page styles.
+\renewcommand{\chaptermark}[1]{\markboth{#1}{}}
+\AddToHookWithArguments{cmd/@schapter/after}{\chaptermark{#1}}
+
 \AddToHook{cmd/frontmatter/after}{\MidtermApplyRunningHeader}
+\AddToHook{cmd/mainmatter/after}{\MidtermApplyRunningHeader}
+\AddToHook{cmd/bibmatter/after}{\MidtermApplyRunningHeader}
+\AddToHook{cmd/appendix/after}{\MidtermApplyRunningHeader}
+\AddToHook{cmd/backmatter/after}{\MidtermApplyRunningHeader}

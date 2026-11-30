@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Verify chapter titles and report names on odd and even pages.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -9,35 +10,74 @@ for type in master doctor; do
     mkdir -p "$work/styles" "$work/fonts"
     cp "$root/styles/midterm-header.tex" "$work/styles/"
     cp "$root/fonts/font-setup.tex" "$work/fonts/"
+    cp "$root/latexmkrc" "$work/"
     cat >"$work/main.tex" <<TEX
 \documentclass[type=$type,$sided]{nwafuthesis}
 \input{fonts/font-setup.tex}
-\nwafuset{style={auto-make-cover=false,font=none,cjk-font=none}}
+\nwafuset{style={auto-make-cover=false,font=none,cjk-font=none,bib-resource={references.bib}}}
 \input{styles/midterm-header.tex}
 \begin{document}
 \mainmatter
-\MidtermApplyRunningHeader
-\chapter{测试章节}
-第一页正文。
+\chapter{研究背景}
+\section{背景分析}
+HeaderAlphaFirst
 \newpage
-第二页正文。
+\subsection{既有研究}
+HeaderAlphaSecond
+\newpage
+\section{问题分析}
+HeaderAlphaThird
+\chapter[研究方案]{研究方案与实施步骤}
+\section{方法选择}
+HeaderBetaFirst
+\newpage
+HeaderBetaSecond
+\newpage
+\subsection{实施步骤}
+HeaderBetaThird
+\chapter*{补充说明}
+HeaderUnnumberedFirst
+\newpage
+HeaderUnnumberedSecond
+\newpage
+HeaderUnnumberedThird
 \bibmatter*
-\MidtermApplyRunningHeader
-\chapter*{参考文献}
-参考文献第一页。
+\nocite{*}
+\printbibliography
+\appendix
+\chapter{补充方法}
+HeaderAppendixFirst
 \newpage
-参考文献第二页。
+HeaderAppendixSecond
+\newpage
+HeaderAppendixThird
+\backmatter
+\chapter{致谢}
+HeaderBackmatterFirst
+\newpage
+HeaderBackmatterSecond
+\newpage
+HeaderBackmatterThird
 \end{document}
 TEX
-    (cd "$work" && xelatex -interaction=nonstopmode -halt-on-error main.tex >build.log 2>&1) || {
+    python3 - "$work/references.bib" <<'PY'
+from pathlib import Path
+import sys
+
+entries = []
+for index in range(40):
+    entries.append(f"""@book{{reference{index},
+  author = {{Sample, Alice}},
+  title = {{HeaderReference{index:02d}: Research methods and practical applications
+    for the analysis of scientific data and the preparation of academic reports}},
+  year = {{2024}},
+  location = {{Example City}},
+  publisher = {{Example Research Press}}
+}}""")
+Path(sys.argv[1]).write_text("\n".join(entries), encoding="utf-8")
+PY
+    if ! (cd "$work" && latexmk -xelatex main.tex >build.log 2>&1); then
       tail -100 "$work/build.log" >&2
-      exit 1
-    }
-    pdf="$work/main.pdf"
-    test -s "$pdf"
-    pages="$(pdfinfo "$pdf" | awk '/^Pages:/ {print $2}')"
-    if [[ ! "$pages" =~ ^[0-9]+$ ]] || (( pages < 4 )); then
-      echo "Expected at least four pages for $type-$sided, got $pages" >&2
       exit 1
     fi
     if [[ "$type" == master ]]; then
@@ -45,41 +85,7 @@ TEX
     else
       expected="西北农林科技大学博士进展报告"
     fi
-    # The body must contain a second page with the midterm-specific header.
-    body_page="$(pdftotext -f 2 -l 2 -layout "$pdf" -)"
-    if ! grep -Fq '第二页正文' <<< "$body_page" ||
-       ! grep -Fq "$expected" <<< "$body_page" ||
-       grep -Fq '学位论文' <<< "$body_page"; then
-      echo "Incorrect second body page header for $type-$sided" >&2
-      printf '%s\n' "$body_page" >&2
-      exit 1
-    fi
-
-    if [[ "$sided" == oneside ]]; then
-      first_page="$(pdftotext -f 1 -l 1 -layout "$pdf" -)"
-      grep -Fq "$expected" <<< "$first_page" || {
-        echo "Incorrect one-sided first-page header for $type" >&2
-        exit 1
-      }
-    fi
-
-    # Bibliography may start on different physical pages across class versions.
-    bibliography_checked=0
-    for ((p=3; p<=pages; p++)); do
-      page="$(pdftotext -f "$p" -l "$p" -layout "$pdf" -)"
-      if grep -Fq '参考文献第二页' <<< "$page"; then
-        if ! grep -Fq "$expected" <<< "$page" ||
-           grep -Fq '学位论文' <<< "$page"; then
-          echo "Incorrect bibliography header for $type-$sided on page $p" >&2
-          exit 1
-        fi
-        bibliography_checked=1
-      fi
-    done
-    if [[ "$bibliography_checked" -ne 1 ]]; then
-      echo "Cannot identify bibliography continuation for $type-$sided" >&2
-      exit 1
-    fi
-    echo "PASS: $type-$sided, pages 1–4 and reference section"
+    python3 "$root/scripts/check-running-headers.py" "$work/main.pdf" "$expected" body
+    echo "PASS: $type-$sided"
   done
 done
